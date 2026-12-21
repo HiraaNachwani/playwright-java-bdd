@@ -37,6 +37,23 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: maven
+      # setup-java caches dependencies, not the copy of Maven that ./mvnw downloads, so cache that too
+      - name: Cache Maven
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+      # When the cache is empty, ./mvnw downloads Maven first. One failed download would fail the
+      # whole job, so try up to three times.
+      - name: Download Maven
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw -B -q -v && exit 0
+            echo "Downloading Maven failed (attempt $attempt of 3)."
+            [ "$attempt" -lt 3 ] && sleep 15
+          done
+          echo "Giving up: Maven Central could not be reached."
+          exit 1
       - name: Install browser
         run: ./mvnw -B -q test-compile org.codehaus.mojo:exec-maven-plugin:3.5.0:java -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install --with-deps ${{ matrix.browser }}"
       - name: Run scenarios
