@@ -1,0 +1,3 @@
+# Keep each Maven wrapper script in the line endings its shell needs
+mvnw     text eol=lf
+mvnw.cmd text eol=crlf

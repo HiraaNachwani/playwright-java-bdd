@@ -1,0 +1,63 @@
+name: Tests
+
+# Which scenarios run depends on what started the workflow:
+#   pull request      @smoke, for fast feedback
+#   push to main      @regression
+#   nightly schedule  @regression, so slow or rare failures show up even on quiet days
+#   manual run        the tag expression typed in when starting it
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # 01:30 UTC every day. GitHub runs schedules only from the default branch, may start them a
+    # few minutes late, and turns them off after 60 days without activity in a public repository.
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: Cucumber tag expression
+        default: "@regression"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+      - name: Install browser
+        run: ./mvnw -B -q test-compile org.codehaus.mojo:exec-maven-plugin:3.5.0:java -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install --with-deps ${{ matrix.browser }}"
+      - name: Run scenarios
+        env:
+          TAGS: ${{ inputs.tags || (github.event_name == 'pull_request' && '@smoke') || '@regression' }}
+          # Passwords come from repository secrets (Settings > Secrets and variables > Actions),
+          # named the same as the variables. ConfigReader reads these before the properties files.
+          # A secret that isn't defined arrives as an empty value, and ConfigReader then falls back
+          # to the properties file. Pull requests from forks never receive secrets, so they fall back too.
+          TEST_USER_ADMIN_PASSWORD: ${{ secrets.TEST_USER_ADMIN_PASSWORD }}
+          TEST_USER_STUDENT_PASSWORD: ${{ secrets.TEST_USER_STUDENT_PASSWORD }}
+          TEST_USER_LOCKED_PASSWORD: ${{ secrets.TEST_USER_LOCKED_PASSWORD }}
+        run: |
+          echo "Running $TAGS on ${{ matrix.browser }} (${{ github.event_name }})"
+          ./mvnw -B test -Dbrowser=${{ matrix.browser }} "-Dcucumber.filter.tags=$TAGS"
+      - name: Keep reports and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.browser }}
+          path: |
+            target/cucumber
+            target/traces
+            target/surefire-reports
